@@ -1547,7 +1547,7 @@ export function AtriumLobby({
                   messageCount={messageCounts[char.id] ?? 0}
                   onEnterScene={() => {
                     if (Date.now() < suppressClickUntilRef.current) return;
-                    onEnterScene(char);
+                    setShowHiddenVault(false); onEnterScene(char);
                   }}
                   onOpenProfile={() => onOpenCharacterProfile(char)}
                   onEdit={() => onEditCharacter(char)}
