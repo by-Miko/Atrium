@@ -982,6 +982,17 @@ export function AtriumLobby({
   }, [characters]);
 
   const [showHiddenVault, setShowHiddenVault] = useState(false);
+  const [vaultBannerVisible, setVaultBannerVisible] = useState(false);
+
+  useEffect(() => {
+    if (!showHiddenVault) {
+      setVaultBannerVisible(false);
+      return;
+    }
+    setVaultBannerVisible(true);
+    const timer = window.setTimeout(() => setVaultBannerVisible(false), 3500);
+    return () => window.clearTimeout(timer);
+  }, [showHiddenVault]);
   const hiddenCount = useMemo(
     () => orderedCharacters.filter((c) => Boolean(c.hidden)).length,
     [orderedCharacters]
@@ -1030,7 +1041,7 @@ export function AtriumLobby({
 
   return (
     <div onDoubleClick={(e) => { const el = e.target as HTMLElement | null; if (el && el.closest("button, a, input, textarea, [data-lobby-card=\"true\"]")) return; setShowHiddenVault((prev) => !prev); }} className="relative flex h-full w-full flex-col overflow-hidden bg-[#050507]">
-      {showHiddenVault ? (
+      {vaultBannerVisible ? (
         <div className="relative z-20 mx-auto mt-2 flex items-center gap-2 rounded-full border border-amber-400/35 bg-amber-950/80 px-3.5 py-1 text-xs font-medium text-amber-100 backdrop-blur-md">
           <EyeOff className="h-3.5 w-3.5 text-amber-300" />
           <span>
