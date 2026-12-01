@@ -28,6 +28,8 @@ import {
   POCKET_AI_CATALOG,
   POCKET_AI_LOOPBACK_ENDPOINTS,
   buildCustomHuggingFaceModelSpec,
+  listHuggingFaceRepoGgufFiles,
+  type HuggingFaceRepoGgufEntry,
   type PocketAiDownloadProgress,
 } from '../utils/mobileLocalAi';
 
@@ -85,6 +87,8 @@ export function PocketAiPanel({
   const [deletingModelId, setDeletingModelId] = useState<string | null>(null);
   const [customHfUrl, setCustomHfUrl] = useState('');
   const [customHfError, setCustomHfError] = useState<string | null>(null);
+  const [hfRepoEntries, setHfRepoEntries] = useState<HuggingFaceRepoGgufEntry[]>([]);
+  const [isSearchingHfRepo, setIsSearchingHfRepo] = useState(false);
   const [isUnloading, setIsUnloading] = useState(false);
 
   const installedById = new Map(installedModels.map((m) => [m.id, m]));
@@ -490,48 +494,124 @@ export function PocketAiPanel({
             })}
           </div>
 
-          {/* Download Any .gguf from Hugging Face URL */}
+          {/* Download Any .gguf from Hugging Face URL or Repository */}
           <div className="space-y-2 rounded-2xl border border-white/10 bg-white/[0.03] p-3">
             <label className="block text-[11px] font-semibold text-white/85">
               {language === 'es'
-                ? 'Descargar cualquier .gguf desde Hugging Face'
-                : 'Download any .gguf from Hugging Face'}
+                ? 'Buscar repo o descargar .gguf de Hugging Face'
+                : 'Search repo or download .gguf from Hugging Face'}
             </label>
             <div className="flex flex-col gap-2 sm:flex-row">
               <input
-                type="url"
+                type="text"
                 value={customHfUrl}
                 onChange={(e) => {
                   setCustomHfUrl(e.target.value);
                   if (customHfError) setCustomHfError(null);
                 }}
-                placeholder="https://huggingface.co"
+                placeholder="LiquidAI/LFM2.5-1.2B-Instruct-GGUF"
                 className="min-h-[40px] flex-1 rounded-xl border border-white/15 bg-black/30 px-3 text-xs text-white placeholder:text-white/35 focus:border-[var(--theme-accent)] focus:outline-none"
               />
               <button
                 type="button"
-                disabled={!customHfUrl.trim() || Boolean(downloadingModelId)}
+                disabled={!customHfUrl.trim() || Boolean(downloadingModelId) || isSearchingHfRepo}
                 onClick={() => {
-                  try {
-                    const spec = buildCustomHuggingFaceModelSpec(
-                      customHfUrl,
-                      runtimeState.deviceMemoryGb
-                    );
-                    setCustomHfError(null);
-                    setCustomHfUrl('');
-                    void onDownloadCatalogModel(spec);
-                  } catch (err) {
-                    setCustomHfError(
-                      err instanceof Error ? err.message : 'Invalid Hugging Face URL'
-                    );
+                  const trimmed = customHfUrl.trim();
+                  if (/\.gguf(\?.*)?$/i.test(trimmed)) {
+                    try {
+                      const spec = buildCustomHuggingFaceModelSpec(
+                        trimmed,
+                        runtimeState.deviceMemoryGb
+                      );
+                      setCustomHfError(null);
+                      setHfRepoEntries([]);
+                      setCustomHfUrl('');
+                      void onDownloadCatalogModel(spec);
+                    } catch (err) {
+                      setCustomHfError(
+                        err instanceof Error ? err.message : 'Invalid Hugging Face URL'
+                      );
+                    }
+                    return;
                   }
+                  setIsSearchingHfRepo(true);
+                  setCustomHfError(null);
+                  setHfRepoEntries([]);
+                  void listHuggingFaceRepoGgufFiles(trimmed)
+                    .then((entries) => {
+                      if (entries.length === 0) {
+                        setCustomHfError(
+                          language === 'es'
+                            ? 'No se encontraron archivos .gguf en ese repositorio.'
+                            : 'No .gguf files found in that repository.'
+                        );
+                      } else {
+                        setHfRepoEntries(entries);
+                      }
+                    })
+                    .catch((err) => {
+                      setCustomHfError(
+                        err instanceof Error ? err.message : 'Repository lookup failed'
+                      );
+                    })
+                    .finally(() => setIsSearchingHfRepo(false));
                 }}
                 className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[var(--theme-accent)] px-3.5 text-xs font-semibold text-[var(--theme-on-accent)] transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                <Download className="h-3.5 w-3.5" />
-                <span>{language === 'es' ? 'Descargar .gguf' : 'Download .gguf'}</span>
+                {isSearchingHfRepo ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Download className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  {/\.gguf(\?.*)?$/i.test(customHfUrl.trim())
+                    ? language === 'es'
+                      ? 'Descargar .gguf'
+                      : 'Download .gguf'
+                    : language === 'es'
+                      ? 'Ver .gguf'
+                      : 'Find .gguf'}
+                </span>
               </button>
             </div>
+            {hfRepoEntries.length > 0 && (
+              <div className="max-h-44 space-y-1.5 overflow-y-auto pt-1">
+                {hfRepoEntries.map((entry) => {
+                  const sizeLabel =
+                    typeof entry.sizeBytes === 'number' && entry.sizeBytes > 0
+                      ? `${(entry.sizeBytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
+                      : 'GGUF';
+                  return (
+                    <button
+                      key={entry.downloadUrl}
+                      type="button"
+                      disabled={Boolean(downloadingModelId)}
+                      onClick={() => {
+                        try {
+                          const spec = buildCustomHuggingFaceModelSpec(
+                            entry.downloadUrl,
+                            runtimeState.deviceMemoryGb
+                          );
+                          setHfRepoEntries([]);
+                          setCustomHfUrl('');
+                          void onDownloadCatalogModel(spec);
+                        } catch (err) {
+                          setCustomHfError(
+                            err instanceof Error ? err.message : 'Download error'
+                          );
+                        }
+                      }}
+                      className="flex w-full items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/35 px-3 py-2 text-left text-xs text-white/90 transition hover:border-[var(--theme-accent)]/60 hover:bg-white/[0.08] disabled:opacity-45"
+                    >
+                      <span className="truncate font-medium">{entry.filename}</span>
+                      <span className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[10px] text-white/75">
+                        {sizeLabel}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             {customHfError && (
               <p className="text-[11px] text-rose-300">{customHfError}</p>
             )}

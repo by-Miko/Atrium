@@ -55,12 +55,13 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/Atrium-Android-1.6.0.apk
+          APP_VER=$(node -p "require('../package.json').version")
+          cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/Atrium-Android-${APP_VER}.apk
       - name: Upload Signed Atrium Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: Atrium-Android-1.6.0-Signed
-          path: android/app/build/outputs/apk/release/Atrium-Android-1.6.0.apk
+          name: Atrium-Android-Signed
+          path: android/app/build/outputs/apk/release/Atrium-Android-*.apk
       - name: Backup Developer Keystore (First Run Only)
         if: steps.keystore.outputs.generated == 'true'
         uses: actions/upload-artifact@v4

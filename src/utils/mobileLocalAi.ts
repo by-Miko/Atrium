@@ -692,3 +692,60 @@ export function createInitialPocketAiRuntimeState(): PocketAiRuntimeState {
     nativeBridgeAvailable: isNativePocketAiBridgeAvailable(),
   };
 }
+
+export interface HuggingFaceRepoGgufEntry {
+  filename: string;
+  downloadUrl: string;
+  sizeBytes?: number;
+}
+
+export async function listHuggingFaceRepoGgufFiles(
+  rawInput: string,
+  signal?: AbortSignal
+): Promise<HuggingFaceRepoGgufEntry[]> {
+  const trimmed = rawInput.trim();
+  if (!trimmed) return [];
+
+  let repoSlug = '';
+  if (/^https?:\/\//i.test(trimmed)) {
+    if (!isAllowedHuggingFaceUrl(trimmed)) {
+      throw new Error(
+        'Only HTTPS Hugging Face URLs (huggingface.co or hf.co) are allowed.'
+      );
+    }
+    const parsed = new URL(trimmed);
+    const parts = parsed.pathname.split('/').filter(Boolean);
+    if (parts.length >= 2) {
+      repoSlug = `${parts[0]}/${parts[1]}`;
+    }
+  } else if (/^[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+$/.test(trimmed)) {
+    repoSlug = trimmed;
+  }
+
+  if (!repoSlug) {
+    throw new Error(
+      'Enter a Hugging Face repository (e.g. LiquidAI/LFM2.5-1.2B-Instruct-GGUF) or a direct .gguf URL.'
+    );
+  }
+
+  const apiUrl = `https://huggingface.co{repoSlug}`;
+  const resp = await fetch(apiUrl, { signal });
+  if (!resp.ok) {
+    throw new Error(`Hugging Face repository not found (HTTP ${resp.status}).`);
+  }
+  const data = (await resp.json()) as {
+    siblings?: Array<{ rfilename?: string; size?: number }>;
+  };
+  const siblings = Array.isArray(data?.siblings) ? data.siblings : [];
+  return siblings
+    .filter(
+      (item): item is { rfilename: string; size?: number } =>
+        typeof item?.rfilename === 'string' &&
+        item.rfilename.toLowerCase().endsWith('.gguf')
+    )
+    .map((item) => ({
+      filename: item.rfilename.split('/').pop() || item.rfilename,
+      downloadUrl: `https://huggingface.co{repoSlug}/resolve/main/${item.rfilename}`,
+      sizeBytes: typeof item.size === 'number' ? item.size : undefined,
+    }));
+}

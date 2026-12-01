@@ -3,6 +3,7 @@
 #include <vector>
 #include <atomic>
 #include <mutex>
+#include <algorithm>
 #include <android/log.h>
 #include "llama.h"
 #include "common.h"
@@ -102,8 +103,9 @@ Java_io_github_bymiko_atrium_AtriumLocalAiPlugin_nativeLoadModel(JNIEnv * env, j
     }
 
     llama_context_params cparams = llama_context_default_params();
-    cparams.n_ctx = nCtx > 0 ? nCtx : 2048;
+    cparams.n_ctx = nCtx >= 3072 ? nCtx : 3072;
     cparams.n_batch = 512;
+    cparams.n_ubatch = 512;
     cparams.n_threads = 6;
     cparams.n_threads_batch = 6;
 
@@ -117,7 +119,7 @@ Java_io_github_bymiko_atrium_AtriumLocalAiPlugin_nativeLoadModel(JNIEnv * env, j
 
     llama_set_abort_callback(g_ctx, atrium_abort_callback, &g_abort);
     g_abort.store(false);
-    LOGI("GGUF model loaded successfully");
+    LOGI("GGUF model loaded successfully (n_ctx=%d)", cparams.n_ctx);
     return JNI_TRUE;
 }
 
@@ -152,12 +154,33 @@ Java_io_github_bymiko_atrium_AtriumLocalAiPlugin_nativeGenerate(
     }
     tokens.resize(n_tokens);
 
+    int n_ctx = (int)llama_n_ctx(g_ctx);
+    int max_prompt_tokens = std::max(256, n_ctx - 256);
+    if ((int)tokens.size() > max_prompt_tokens) {
+        // Keep system prompt prefix (first 512 tokens) + most recent dialogue tail
+        int keep_head = std::min(512, max_prompt_tokens / 2);
+        int keep_tail = max_prompt_tokens - keep_head;
+        std::vector<llama_token> trimmed;
+        trimmed.reserve(max_prompt_tokens);
+        trimmed.insert(trimmed.end(), tokens.begin(), tokens.begin() + keep_head);
+        trimmed.insert(trimmed.end(), tokens.end() - keep_tail, tokens.end());
+        tokens = std::move(trimmed);
+    }
+
     jclass cls = env->GetObjectClass(thiz);
     jmethodID onTokenMid = env->GetMethodID(cls, "onNativeToken", "(Ljava/lang/String;)V");
 
-    llama_batch batch = llama_batch_get_one(tokens.data(), (int)tokens.size());
-    if (llama_decode(g_ctx, batch) != 0) {
-        return env->NewStringUTF("");
+    const int n_batch = 512;
+    for (int offset = 0; offset < (int)tokens.size(); offset += n_batch) {
+        if (g_abort.load()) {
+            return env->NewStringUTF("");
+        }
+        int chunk_len = std::min(n_batch, (int)tokens.size() - offset);
+        llama_batch batch = llama_batch_get_one(tokens.data() + offset, chunk_len);
+        if (llama_decode(g_ctx, batch) != 0) {
+            LOGE("llama_decode failed during prompt chunk at offset %d", offset);
+            return env->NewStringUTF("");
+        }
     }
 
     auto sparams = llama_sampler_chain_default_params();
@@ -170,7 +193,6 @@ Java_io_github_bymiko_atrium_AtriumLocalAiPlugin_nativeGenerate(
     std::string fullResponse;
     std::string pendingUtf8;
     int limit = maxTokens > 0 ? maxTokens : 512;
-    int n_ctx = (int)llama_n_ctx(g_ctx);
 
     for (int i = 0; i < limit; ++i) {
         if (g_abort.load()) break;
@@ -198,8 +220,8 @@ Java_io_github_bymiko_atrium_AtriumLocalAiPlugin_nativeGenerate(
             }
         }
 
-        batch = llama_batch_get_one(&new_token, 1);
-        if (llama_decode(g_ctx, batch) != 0) break;
+        llama_batch next_batch = llama_batch_get_one(&new_token, 1);
+        if (llama_decode(g_ctx, next_batch) != 0) break;
     }
 
     llama_sampler_free(smpl);
