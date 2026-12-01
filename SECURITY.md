@@ -5,7 +5,7 @@
 
 | Version | Status | Security Baseline |
 | :--- | :--- | :--- |
-| **v1.6.x** | ✅ Supported (Latest) | Full CSP, IPC Lockdown, Electron Fuses, DPAPI, Multi-Mesh VPN, Mobile Link Auth & Native Android GGUF/JNI Hardening |
+| **v1.6.x** | ✅ Supported (Latest) | Full CSP, IPC Lockdown, Electron Fuses, DPAPI, Multi-Mesh VPN, Mobile Link Auth & Native Android GGUF/JNI Hardening JNI Hardening & Anti-SSRF Redirect Validation |
 | **v1.5.x** | ⚠️ Legacy | Full CSP, IPC Lockdown, Electron Fuses, DPAPI, Multi-Mesh VPN & Mobile Link Auth |
 | **v1.4.1** | ⚠️ Legacy | Full CSP, IPC Lockdown, Electron Fuses, DPAPI |
 | < 1.4.0 | ❌ Unsupported | Upgrade to v1.6.x |
@@ -56,11 +56,13 @@ Enforced simultaneously via `<meta>` (`index.html`) and HTTP response headers in
 - **Mandatory `<canvas>` Image Re-Encoding:** All imported images are decoded and re-encoded via HTML5 `<canvas>` (`readImageFileAsDataUrl`), neutralizing embedded `data:image/svg+xml`, `javascript:`, or CSS metadata payloads.
 - **Decompression Bomb Caps:** Strict size limits enforced on imports (`15 MB` max on TavernAI `.png` cards, `2 MB` max decompressed metadata, and `25 MB` max on `.json` backups).
 
-## 7. Android Native & On-Device Pocket AI Hardening (v1.6.0)
-
-* *App-Private .gguf Storage & Binary Magic Verification:* Curated .gguf models are downloaded strictly over HTTPS into app-private internal storage (filesDir/models/), sanitized against path traversal ([^a-zA-Z0-9._-]), and verified against the 4-byte GGUF binary magic header (0x47475546) before native C++/JNI memory mapping.
-* *Private-Subnet SSRF Guard & Scoped Cross-Origin Pairing:* Native Mobile Link endpoints strictly reject public/unencrypted external hosts (allowing only RFC1918 LAN and 100.64.0.0/10 CGNAT Mesh VPN interfaces) and authenticate via origin-scoped CORS (http://localhost / capacitor://localhost) with constant-time X-Atrium-Token validation.
-* *Signed Release Integrity:* Official Android builds (arm64-v8a) are signed with a private developer release keystore (CN=Miko, O=Atrium Project) stored in encrypted GitHub Actions Secrets.
+## 7. Android Native & On-Device Pocket AI Hardening (v1.6.0 – v1.6.1)
+- **App-Private `.gguf` Storage & Binary Magic Verification:** Curated and user-imported `.gguf` models are stored inside app-private internal storage (`filesDir/models/`) via `8192`-byte buffered streaming, sanitized against path traversal (`[^a-zA-Z0-9._-]`), verified against the 4-byte GGUF binary magic header (`0x47475546`) before native C++/JNI memory mapping, and automatically purged if verification fails.
+- **Strict HTTPS & Anti-SSRF Redirect Validation on Hugging Face Downloads (v1.6.1):** Custom Hugging Face repository lookups and direct `.gguf` downloads enforce `HTTPS` on the initial request and across every HTTP redirect hop (`301`/`302`/`307`/`308`), restricting target hosts strictly to `huggingface.co`, `hf.co`, and official Hugging Face CDN subdomains.
+- **JNI Memory Bounds, Chunked Context Guard & UTF-8 Boundary Safety (v1.6.1):** Native `llama.cpp` inference enforces `std::mutex` synchronization, `llama_set_abort_callback` cancellation, safe prompt truncation (`n_ctx - 256`) with `512`-token batch evaluation, and multi-byte UTF-8 prefix validation (`valid_utf8_prefix_len`) before crossing JNI boundaries.
+- **Sanitized MediaStore PNG Card Export (v1.6.1):** Native Android character card exports sanitize output filenames and write exclusively to the scoped `Downloads/Atrium/` collection via `MediaStore`.
+- **Private-Subnet SSRF Guard & Scoped Cross-Origin Pairing:** Native Mobile Link endpoints strictly reject public/unencrypted external hosts (allowing only RFC1918 LAN and `100.64.0.0/10` CGNAT Mesh VPN interfaces) and authenticate via origin-scoped CORS (`http://localhost` / `capacitor://localhost`) with constant-time `X-Atrium-Token` validation.
+- **Signed Release Integrity:** Official Android builds (`arm64-v8a`) are signed with a private developer release keystore (`CN=Miko, O=Atrium Project`) stored in encrypted GitHub Actions Secrets.
 
 ---
 
@@ -114,11 +116,16 @@ Aplicada simultáneamente mediante `<meta>` (`index.html`) y cabeceras HTTP en `
 - **Re-codificación Obligatoria de Imágenes vía `<canvas>`:** Todas las imágenes importadas se decodifican y re-codifican mediante HTML5 `<canvas>` (`readImageFileAsDataUrl`), neutralizando cargas útiles `data:image/svg+xml`, `javascript:` o inyecciones CSS en metadatos.
 - **Límites Anti-Bombas de Descompresión:** Límites estrictos de tamaño en importaciones (`15 MB` máx. en tarjetas `.png` TavernAI, `2 MB` máx. en metadatos descomprimidos y `25 MB` máx. en respaldos `.json`).
 
-## 7. Endurecimiento Nativo en Android e IA Local de Bolsillo (v1.6.0)
+## 7. Endurecimiento Nativo en Android e IA Local de Bolsillo (v1.6.0 – v1.6.1)
+- **Almacenamiento Privado `.gguf` y Verificación Binaria:** Los modelos se guardan en el almacenamiento interno privado (`filesDir/models/`) con búfer de `8192` bytes, sanitizados contra path traversal, validados con el encabezado GGUF de 4 bytes (`0x47475546`) y purgados si falla la verificación.
+- **Validación HTTPS y Anti-SSRF en Hugging Face (v1.6.1):** Las descargas y consultas exigen `HTTPS` en la petición inicial y en cada redirección (`301`/`302`/`307`/`308`), limitando los destinos a `huggingface.co`, `hf.co` y CDNs oficiales.
+- **Límites JNI y Seguridad UTF-8 (v1.6.1):** `llama.cpp` utiliza sincronización `std::mutex`, callback de cancelación (`llama_set_abort_callback`), recorte seguro de contexto (`n_ctx - 256`) en lotes de `512` tokens y validación de prefijos UTF-8.
+- **Alcance Acotado de Hugging Face en Android (v1.6.1):** Debido a las estrictas políticas de gestión de RAM del sistema operativo Android y la carencia de VRAM dedicada en dispositivos móviles, procesar archivos externos pesados (4 GB o más) incrementa drásticamente el riesgo de cierres forzados por falta de memoria (OOM). Por estabilidad, el soporte se limita temporalmente a modelos compactos del catálogo oficial (1.5B–3B en `Q4_K_M`), priorizando la fiabilidad del motor local.
+- **Exportación de Tarjetas PNG (v1.6.1):** Los archivos de imagen de personajes se sanitizan y guardan exclusivamente en el directorio `Downloads/Atrium/` mediante `MediaStore`.
+- **SSRF y Seguridad Cross-Origin:** Los endpoints de Mobile Link rechazan hosts públicos externos (permitiendo solo LAN RFC1918 y redes VPN CGNAT `100.64.0.0/10`) y verifican CORS acotado (`http://localhost` / `capacitor://localhost`) con tokens en tiempo constante.
+- **Firma de Lanzamiento:** Las compilaciones (`arm64-v8a`) se firman con un keystore privado (`CN=Miko`, `O=Atrium Project`) resguardado en secretos de GitHub Actions.
 
-* *Almacenamiento Privado .gguf y Verificación de Cabecera Binaria:* Los modelos .gguf se descargan exclusivamente por HTTPS dentro del almacenamiento privado interno de la aplicación (filesDir/models/), sanitizando nombres de archivo contra path traversal y verificando la cabecera mágica binaria GGUF de 4 bytes (0x47475546) antes de cargarlos en memoria nativa C++/JNI.
-* *Guardia Anti-SSRF de Subredes Privadas y Vinculación Cross-Origin Acotada:* Los endpoints nativos de Mobile Link rechazan hosts públicos sin cifrar (permitiendo únicamente redes locales RFC1918 y subredes CGNAT 100.64.0.0/10 de Mesh VPN) y autentican mediante CORS acotado al origen nativo (http://localhost / capacitor://localhost) con validación en tiempo constante de X-Atrium-Token.
-* *Integridad de Lanzamiento Firmado:* Las compilaciones oficiales para Android (arm64-v8a) se firman con un certificado privado de desarrollador (CN=Miko, O=Atrium Project) resguardado mediante secretos cifrados en GitHub Actions.
+
 
 ---
 
