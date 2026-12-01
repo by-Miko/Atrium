@@ -968,6 +968,29 @@ export async function exportCharacterAsPngCard(
       .slice(0, 64) || 'character-card';
   const fileName = `${sanitizedFileBase}.png`;
 
+  const nativeExportFn =
+    typeof window !== 'undefined'
+      ? window.Capacitor?.Plugins?.AtriumLocalAi?.exportCharacterCard
+      : undefined;
+
+  if (nativeExportFn) {
+    let binary = '';
+    const chunkSize = 8192;
+    for (let i = 0; i < finalPngBytes.length; i += chunkSize) {
+      const slice = finalPngBytes.subarray(i, i + chunkSize);
+      binary += String.fromCharCode(...slice);
+    }
+    const base64Png = btoa(binary);
+    const res = await nativeExportFn({
+      filename: fileName,
+      base64Data: base64Png,
+    });
+    if (!res?.ok) {
+      throw new Error(res?.error || 'Failed to save character card to Downloads.');
+    }
+    return res.location || `Downloads/Atrium/${fileName}`;
+  }
+
   const blob = new Blob([finalPngBytes.buffer as ArrayBuffer], {
     type: 'image/png',
   });

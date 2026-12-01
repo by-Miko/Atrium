@@ -27,6 +27,7 @@ import type {
 import {
   POCKET_AI_CATALOG,
   POCKET_AI_LOOPBACK_ENDPOINTS,
+  buildCustomHuggingFaceModelSpec,
   type PocketAiDownloadProgress,
 } from '../utils/mobileLocalAi';
 
@@ -82,6 +83,8 @@ export function PocketAiPanel({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [loadingModelId, setLoadingModelId] = useState<string | null>(null);
   const [deletingModelId, setDeletingModelId] = useState<string | null>(null);
+  const [customHfUrl, setCustomHfUrl] = useState('');
+  const [customHfError, setCustomHfError] = useState<string | null>(null);
   const [isUnloading, setIsUnloading] = useState(false);
 
   const installedById = new Map(installedModels.map((m) => [m.id, m]));
@@ -487,6 +490,53 @@ export function PocketAiPanel({
             })}
           </div>
 
+          {/* Download Any .gguf from Hugging Face URL */}
+          <div className="space-y-2 rounded-2xl border border-white/10 bg-white/[0.03] p-3">
+            <label className="block text-[11px] font-semibold text-white/85">
+              {language === 'es'
+                ? 'Descargar cualquier .gguf desde Hugging Face'
+                : 'Download any .gguf from Hugging Face'}
+            </label>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <input
+                type="url"
+                value={customHfUrl}
+                onChange={(e) => {
+                  setCustomHfUrl(e.target.value);
+                  if (customHfError) setCustomHfError(null);
+                }}
+                placeholder="https://huggingface.co"
+                className="min-h-[40px] flex-1 rounded-xl border border-white/15 bg-black/30 px-3 text-xs text-white placeholder:text-white/35 focus:border-[var(--theme-accent)] focus:outline-none"
+              />
+              <button
+                type="button"
+                disabled={!customHfUrl.trim() || Boolean(downloadingModelId)}
+                onClick={() => {
+                  try {
+                    const spec = buildCustomHuggingFaceModelSpec(
+                      customHfUrl,
+                      runtimeState.deviceMemoryGb
+                    );
+                    setCustomHfError(null);
+                    setCustomHfUrl('');
+                    void onDownloadCatalogModel(spec);
+                  } catch (err) {
+                    setCustomHfError(
+                      err instanceof Error ? err.message : 'Invalid Hugging Face URL'
+                    );
+                  }
+                }}
+                className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[var(--theme-accent)] px-3.5 text-xs font-semibold text-[var(--theme-on-accent)] transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>{language === 'es' ? 'Descargar .gguf' : 'Download .gguf'}</span>
+              </button>
+            </div>
+            {customHfError && (
+              <p className="text-[11px] text-rose-300">{customHfError}</p>
+            )}
+          </div>
+
           {/* Import Local .gguf File */}
           <input
             ref={fileInputRef}
@@ -497,7 +547,13 @@ export function PocketAiPanel({
           />
           <button
             type="button"
-            onClick={() => fileInputRef.current?.click()}
+            onClick={() => {
+              if (window.Capacitor?.Plugins?.AtriumLocalAi?.importLocalModel) {
+                void onImportLocalGguf(undefined as unknown as File);
+              } else {
+                fileInputRef.current?.click();
+              }
+            }}
             className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-white/20 bg-white/[0.04] px-4 text-xs font-semibold text-white/90 transition-colors hover:border-[var(--theme-accent)]/60 hover:bg-white/[0.08]"
           >
             <FileUp className="h-4 w-4 text-[var(--theme-accent)]" />

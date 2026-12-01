@@ -340,8 +340,8 @@ export function CharacterModal({
                   {t.characterCardSubtitle}
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--theme-border)] bg-white/10 px-4 text-xs font-semibold text-white transition-colors hover:bg-white/15 whitespace-nowrap shrink-0">
+              <div className="grid w-full grid-cols-1 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
+                <label className="inline-flex min-h-[38px] w-full sm:w-auto cursor-pointer items-center justify-center gap-1.5 rounded-full border border-[var(--theme-border)] bg-white/10 px-4 text-xs font-semibold text-white transition-colors hover:bg-white/15">
                   <FileImage className="h-3.5 w-3.5 text-[var(--theme-accent)]" />
                   <span>{t.importCharacterCardButton}</span>
                   <input
@@ -355,7 +355,7 @@ export function CharacterModal({
                   type="button"
                   onClick={() => void handleExportPngCard()}
                   disabled={isExportingCard || !name.trim()}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[var(--theme-border)] bg-white/10 px-4 text-xs font-semibold text-white transition-colors hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap shrink-0"
+                  className="inline-flex min-h-[38px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-full border border-[var(--theme-border)] bg-white/10 px-4 text-xs font-semibold text-white transition-colors hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   <Download className="h-3.5 w-3.5 text-[var(--theme-accent)]" />
                   <span>{t.exportCharacterCardButton}</span>

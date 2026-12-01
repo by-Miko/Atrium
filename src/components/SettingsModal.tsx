@@ -507,6 +507,8 @@ export function SettingsModal({
             (mobileLinkConnected ? '/api' : DEFAULT_OLLAMA_URL);
     }
 
+    setAvailableModels([]);
+    setSelectedModel('');
     setProvider(nextProvider);
     setBaseUrl(nextUrl);
     setFetchError(null);
@@ -518,8 +520,12 @@ export function SettingsModal({
     setFetchError(null);
     setFetchSuccessMessage(null);
 
+    setAvailableModels([]);
+    setSelectedModel('');
     if (presetId === 'custom') {
       setIsCustomPresetSelected(true);
+      setBaseUrl('');
+      setOpenaiBaseUrlDraft('');
       window.requestAnimationFrame(() => {
         urlInputRef.current?.focus();
       });
@@ -826,6 +832,8 @@ export function SettingsModal({
     nextUrl: string,
     preset: PocketAiLoopbackPreset
   ) => {
+    setAvailableModels([]);
+    setSelectedModel('');
     setProvider(nextProvider);
     setBaseUrl(nextUrl);
     if (nextProvider === 'openai') {

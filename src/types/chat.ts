@@ -43,6 +43,7 @@ export interface Character {
   tags: string[];
   icon: CharacterIconId;
   tone: CharacterTone;
+  hidden?: boolean;
 }
 
 export interface ChatMessage {
@@ -307,6 +308,9 @@ export interface CapacitorAtriumLocalAiPlugin {
     filename?: string;
     contextLength?: number;
   }) => Promise<{ ok: boolean; estimatedRamMb?: number; error?: string }>;
+  importLocalModel?: () => Promise<{ ok: boolean; cancelled?: boolean; id?: string; name?: string; filename?: string; path?: string; sizeBytes?: number; error?: string }>;
+  exportCharacterCard?: (options: { filename: string; base64Data: string }) => Promise<{ ok: boolean; filename?: string; location?: string; error?: string }>;
+  abortGeneration?: () => Promise<{ ok: boolean }>;
   unloadModel?: () => Promise<{ ok: boolean }>;
   deleteModel?: (options: {
     id: string;

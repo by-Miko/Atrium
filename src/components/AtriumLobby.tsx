@@ -1,5 +1,6 @@
 import {
   Eye,
+  EyeOff,
   FileImage,
   LayoutGrid,
   LogOut,
@@ -59,6 +60,7 @@ interface AtriumLobbyProps {
   onCreateCharacter: () => void;
   onImportCharacter: (character: Character) => void;
   onEditCharacter: (character: Character) => void;
+  onToggleHideCharacter?: (character: Character) => void;
   onReorderCharacters: (orderedIds: string[]) => void;
   onOpenUserPersona: () => void;
   onOpenSettings: () => void;
@@ -84,6 +86,7 @@ interface LobbyCardProps {
   onEnterScene: () => void;
   onOpenProfile: () => void;
   onEdit: () => void;
+  onToggleHide?: () => void;
   onPointerDown: (e: ReactPointerEvent<HTMLDivElement>) => void;
   registerSlotRef: (el: HTMLDivElement | null) => void;
   registerVisualRef: (el: HTMLDivElement | null) => void;
@@ -102,6 +105,7 @@ function LobbyCharacterCard({
   onEnterScene,
   onOpenProfile,
   onEdit,
+  onToggleHide,
   onPointerDown,
   registerSlotRef,
   registerVisualRef,
@@ -120,9 +124,13 @@ function LobbyCharacterCard({
   return (
     <div
       ref={registerSlotRef}
+      data-lobby-card="true"
       onPointerDown={onPointerDown}
       onContextMenu={(e) => {
         e.preventDefault();
+        if (onToggleHide) {
+          onToggleHide();
+        }
       }}
       style={{
         touchAction: isDragging ? 'none' : 'pan-y',
@@ -347,6 +355,7 @@ export function AtriumLobby({
   onCreateCharacter,
   onImportCharacter,
   onEditCharacter,
+  onToggleHideCharacter,
   onReorderCharacters,
   onOpenUserPersona,
   onOpenSettings,
@@ -972,9 +981,36 @@ export function AtriumLobby({
     return [ALL_TAG_KEY, ...sortedTags];
   }, [characters]);
 
+  const [showHiddenVault, setShowHiddenVault] = useState(false);
+  const hiddenCount = useMemo(
+    () => orderedCharacters.filter((c) => Boolean(c.hidden)).length,
+    [orderedCharacters]
+  );
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'h') {
+        setShowHiddenVault((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   const filteredCharacters = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return orderedCharacters.filter((char) => {
+      const isHidden = Boolean(char.hidden);
+      if (showHiddenVault ? !isHidden : isHidden) return false;
       const matchesTag =
         activeTag === ALL_TAG_KEY ||
         char.tags.some((tag) => tag.toLowerCase() === activeTag.toLowerCase());
@@ -988,12 +1024,29 @@ export function AtriumLobby({
         char.systemPrompt.toLowerCase().includes(q)
       );
     });
-  }, [orderedCharacters, searchQuery, activeTag]);
+  }, [orderedCharacters, searchQuery, activeTag, showHiddenVault]);
 
   const hasPersonaName = Boolean(userPersona.name.trim());
 
   return (
-    <div className="relative flex h-full w-full flex-col overflow-hidden bg-[#050507]">
+    <div onDoubleClick={(e) => { const el = e.target as HTMLElement | null; if (el && el.closest("button, a, input, textarea, [data-lobby-card=\"true\"]")) return; setShowHiddenVault((prev) => !prev); }} className="relative flex h-full w-full flex-col overflow-hidden bg-[#050507]">
+      {showHiddenVault ? (
+        <div className="relative z-20 mx-auto mt-2 flex items-center gap-2 rounded-full border border-amber-400/35 bg-amber-950/80 px-3.5 py-1 text-xs font-medium text-amber-100 backdrop-blur-md">
+          <EyeOff className="h-3.5 w-3.5 text-amber-300" />
+          <span>
+            {language === 'es'
+              ? `Tarjetas ocultas (${hiddenCount}) · Doble clic en fondo libre o tecla H para salir`
+              : `Hidden cards (${hiddenCount}) · Double-click empty area or press H to exit`}
+          </span>
+          <button
+            type="button"
+            onClick={() => setShowHiddenVault(false)}
+            className="ml-1 rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-white/20"
+          >
+            {language === 'es' ? 'Salir' : 'Exit'}
+          </button>
+        </div>
+      ) : null}
       {/* Obsidian (#050507) Lobby Ambient Layer: Orbital Liquid Clouds (v1.5.2) or Classic Obsidian Static (v1.5.1) */}
       {backdropMode === 'orbital-clouds' ? (
         <div
@@ -1487,6 +1540,7 @@ export function AtriumLobby({
                   }}
                   onOpenProfile={() => onOpenCharacterProfile(char)}
                   onEdit={() => onEditCharacter(char)}
+                  onToggleHide={onToggleHideCharacter ? () => onToggleHideCharacter(char) : undefined}
                   onPointerDown={(e) => handleCardPointerDown(e, char.id)}
                   registerSlotRef={(el) => {
                     if (el) {

@@ -426,6 +426,7 @@ export default function App() {
       abortControllerRef.current.abort();
       abortControllerRef.current = null;
     }
+    void window.Capacitor?.Plugins?.AtriumLocalAi?.abortGeneration?.();
     setStreamingCharacterId(null);
   }, []);
 
@@ -545,7 +546,24 @@ export default function App() {
           ? hydrateCharacters(remote.characters)
           : null;
       if (nextChars) {
-        setCharacters(applyCharacterOrder(nextChars, effectiveOrder));
+        setCharacters((prev) => {
+          const remoteIds = new Set(nextChars.map((c) => c.id));
+          const localHiddenById = new Map(
+            prev.map((c) => [c.id, Boolean(c.hidden)])
+          );
+          const mergedRemote = nextChars.map((c) => ({
+            ...c,
+            hidden:
+              typeof c.hidden === 'boolean'
+                ? c.hidden
+                : localHiddenById.get(c.id) ?? false,
+          }));
+          const localOnlyChars = prev.filter((c) => !remoteIds.has(c.id));
+          return applyCharacterOrder(
+            [...mergedRemote, ...localOnlyChars],
+            effectiveOrder
+          );
+        });
       } else if (effectiveOrder.length > 0) {
         setCharacters((prev) => applyCharacterOrder(prev, effectiveOrder));
       }
@@ -1592,7 +1610,28 @@ export default function App() {
     if (typeof document === 'undefined' || isElectronHost) return;
 
     const handleEnterBackground = () => {
-      if (streamingCharIdRef.current !== null) {
+      const activeStreamCharId = streamingCharIdRef.current;
+      if (activeStreamCharId !== null) {
+        const pauseNote =
+          language === 'es'
+            ? '\n\n_[Generación pausada para proteger la memoria RAM]_'
+            : '\n\n_[Generation paused to protect device RAM]_';
+        setConversations((prev) => {
+          const list = prev[activeStreamCharId];
+          if (!Array.isArray(list) || list.length === 0) return prev;
+          const lastIdx = list.length - 1;
+          const lastMsg = list[lastIdx];
+          if (lastMsg.role !== 'assistant') return prev;
+          const updated = [...list];
+          updated[lastIdx] = {
+            ...lastMsg,
+            content: lastMsg.content.includes(pauseNote.trim())
+              ? lastMsg.content
+              : `${lastMsg.content}${pauseNote}`,
+            isStreaming: false,
+          };
+          return { ...prev, [activeStreamCharId]: updated };
+        });
         stopStreaming();
       }
       if (pocketDownloadAbortRef.current) {
@@ -1948,6 +1987,9 @@ export default function App() {
         return next;
       });
     } catch (err) {
+      if (err instanceof Error && err.message === '__CANCELLED__') {
+        return;
+      }
       setPocketLocalAiError(
         err instanceof Error ? err.message : 'Invalid GGUF file.'
       );
@@ -3578,6 +3620,12 @@ export default function App() {
                 onEditCharacter={(char) => {
                   setEditingCharacter(char);
                   setIsCharacterModalOpen(true);
+                }}
+                onToggleHideCharacter={(char) => {
+                  handleSaveCharacter({
+                    ...char,
+                    hidden: !char.hidden,
+                  });
                 }}
                 onReorderCharacters={handleReorderCharacters}
                 onOpenUserPersona={() => {

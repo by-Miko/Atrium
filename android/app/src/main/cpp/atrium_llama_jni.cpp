@@ -2,6 +2,7 @@
 #include <string>
 #include <vector>
 #include <atomic>
+#include <mutex>
 #include <android/log.h>
 #include "llama.h"
 #include "common.h"
@@ -12,6 +13,49 @@
 static llama_model * g_model = nullptr;
 static llama_context * g_ctx = nullptr;
 static std::atomic<bool> g_abort{false};
+static std::mutex g_llama_mutex;
+
+static bool atrium_abort_callback(void * data) {
+    auto * flag = static_cast<std::atomic<bool> *>(data);
+    return flag != nullptr && flag->load();
+}
+
+static size_t valid_utf8_prefix_len(const std::string & s) {
+    size_t i = 0;
+    size_t n = s.size();
+    while (i < n) {
+        unsigned char c = static_cast<unsigned char>(s[i]);
+        size_t seq_len = 0;
+        if (c <= 0x7F) {
+            seq_len = 1;
+        } else if ((c & 0xE0) == 0xC0) {
+            seq_len = 2;
+        } else if ((c & 0xF0) == 0xE0) {
+            seq_len = 3;
+        } else if ((c & 0xF8) == 0xF0) {
+            seq_len = 4;
+        } else {
+            i += 1;
+            continue;
+        }
+        if (i + seq_len > n) {
+            break;
+        }
+        bool valid_cont = true;
+        for (size_t j = 1; j < seq_len; ++j) {
+            if ((static_cast<unsigned char>(s[i + j]) & 0xC0) != 0x80) {
+                valid_cont = false;
+                break;
+            }
+        }
+        if (!valid_cont) {
+            i += 1;
+            continue;
+        }
+        i += seq_len;
+    }
+    return i;
+}
 
 extern "C" JNIEXPORT void JNICALL
 Java_io_github_bymiko_atrium_AtriumLocalAiPlugin_nativeInit(JNIEnv *, jobject) {
@@ -26,6 +70,7 @@ Java_io_github_bymiko_atrium_AtriumLocalAiPlugin_nativeAbort(JNIEnv *, jobject) 
 extern "C" JNIEXPORT void JNICALL
 Java_io_github_bymiko_atrium_AtriumLocalAiPlugin_nativeFree(JNIEnv *, jobject) {
     g_abort.store(true);
+    std::lock_guard<std::mutex> lock(g_llama_mutex);
     if (g_ctx != nullptr) {
         llama_free(g_ctx);
         g_ctx = nullptr;
@@ -34,10 +79,14 @@ Java_io_github_bymiko_atrium_AtriumLocalAiPlugin_nativeFree(JNIEnv *, jobject) {
         llama_model_free(g_model);
         g_model = nullptr;
     }
+    LOGI("GGUF model and context freed from RAM");
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_io_github_bymiko_atrium_AtriumLocalAiPlugin_nativeLoadModel(JNIEnv * env, jobject, jstring jpath, jint nCtx) {
+    g_abort.store(true);
+    std::lock_guard<std::mutex> lock(g_llama_mutex);
+
     if (g_ctx != nullptr) { llama_free(g_ctx); g_ctx = nullptr; }
     if (g_model != nullptr) { llama_model_free(g_model); g_model = nullptr; }
 
@@ -65,6 +114,9 @@ Java_io_github_bymiko_atrium_AtriumLocalAiPlugin_nativeLoadModel(JNIEnv * env, j
         LOGE("Failed to create llama context");
         return JNI_FALSE;
     }
+
+    llama_set_abort_callback(g_ctx, atrium_abort_callback, &g_abort);
+    g_abort.store(false);
     LOGI("GGUF model loaded successfully");
     return JNI_TRUE;
 }
@@ -77,6 +129,7 @@ Java_io_github_bymiko_atrium_AtriumLocalAiPlugin_nativeGenerate(
     jfloat temp,
     jint maxTokens
 ) {
+    std::lock_guard<std::mutex> lock(g_llama_mutex);
     if (g_model == nullptr || g_ctx == nullptr) {
         return env->NewStringUTF("");
     }
@@ -115,6 +168,7 @@ Java_io_github_bymiko_atrium_AtriumLocalAiPlugin_nativeGenerate(
     llama_sampler_chain_add(smpl, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
 
     std::string fullResponse;
+    std::string pendingUtf8;
     int limit = maxTokens > 0 ? maxTokens : 512;
     int n_ctx = (int)llama_n_ctx(g_ctx);
 
@@ -128,12 +182,19 @@ Java_io_github_bymiko_atrium_AtriumLocalAiPlugin_nativeGenerate(
         char piece[256];
         int n_piece = llama_token_to_piece(vocab, new_token, piece, sizeof(piece), 0, true);
         if (n_piece > 0) {
-            std::string tokStr(piece, n_piece);
-            fullResponse += tokStr;
-            if (onTokenMid != nullptr) {
-                jstring jtok = env->NewStringUTF(tokStr.c_str());
-                env->CallVoidMethod(thiz, onTokenMid, jtok);
-                env->DeleteLocalRef(jtok);
+            pendingUtf8.append(piece, n_piece);
+            size_t validLen = valid_utf8_prefix_len(pendingUtf8);
+            if (validLen > 0) {
+                std::string emitStr = pendingUtf8.substr(0, validLen);
+                pendingUtf8.erase(0, validLen);
+                fullResponse += emitStr;
+                if (onTokenMid != nullptr) {
+                    jstring jtok = env->NewStringUTF(emitStr.c_str());
+                    if (jtok != nullptr) {
+                        env->CallVoidMethod(thiz, onTokenMid, jtok);
+                        env->DeleteLocalRef(jtok);
+                    }
+                }
             }
         }
 
@@ -142,5 +203,7 @@ Java_io_github_bymiko_atrium_AtriumLocalAiPlugin_nativeGenerate(
     }
 
     llama_sampler_free(smpl);
-    return env->NewStringUTF(fullResponse.c_str());
+    size_t finalValid = valid_utf8_prefix_len(fullResponse);
+    std::string safeFinal = fullResponse.substr(0, finalValid);
+    return env->NewStringUTF(safeFinal.c_str());
 }

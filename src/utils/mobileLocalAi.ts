@@ -314,9 +314,80 @@ export async function saveInstalledPocketAiModels(
   }
 }
 
+export function buildCustomHuggingFaceModelSpec(
+  rawUrl: string,
+  deviceMemoryGb = 6
+): PocketAiModelSpec {
+  const trimmed = rawUrl.trim();
+  if (!isAllowedHuggingFaceUrl(trimmed)) {
+    throw new Error(
+      'Only HTTPS Hugging Face URLs (huggingface.co or hf.co) are allowed.'
+    );
+  }
+  const parsed = new URL(trimmed);
+  const pathSegments = parsed.pathname.split('/').filter(Boolean);
+  let lastSeg = pathSegments[pathSegments.length - 1] || 'custom-model.gguf';
+  try {
+    lastSeg = decodeURIComponent(lastSeg);
+  } catch {
+    // keep raw segment
+  }
+  const safeFilename = lastSeg.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const finalFilename = safeFilename.toLowerCase().endsWith('.gguf')
+    ? safeFilename
+    : `${safeFilename}.gguf`;
+  const cleanName = finalFilename.replace(/\.gguf$/i, '');
+  const cleanId = `hf-${cleanName.toLowerCase().replace(/[^a-z0-9._-]+/g, '-')}`;
+
+  return {
+    id: cleanId,
+    name: cleanName,
+    paramsLabel: 'GGUF',
+    quantization: 'HF',
+    downloadSizeMb: 2048,
+    estimatedRamMb: deviceMemoryGb <= 6 ? 1800 : 2600,
+    tier: deviceMemoryGb <= 6 ? 'compact' : 'performance',
+    downloadUrl: trimmed,
+    filename: finalFilename,
+    descriptionEn: 'Custom GGUF model downloaded from Hugging Face.',
+    descriptionEs: 'Modelo GGUF personalizado descargado desde Hugging Face.',
+  };
+}
+
 export async function verifyAndImportLocalGgufFile(
-  file: File
+  file?: File
 ): Promise<PocketAiLocalModelRecord> {
+  const nativePlugin =
+    typeof window !== 'undefined'
+      ? window.Capacitor?.Plugins?.AtriumLocalAi
+      : undefined;
+
+  if (nativePlugin?.importLocalModel) {
+    const res = await nativePlugin.importLocalModel();
+    if (res?.cancelled) {
+      throw new Error('__CANCELLED__');
+    }
+    if (!res?.ok || !res.filename) {
+      throw new Error(res?.error || 'Native GGUF import failed.');
+    }
+    const sizeBytes = typeof res.sizeBytes === 'number' ? res.sizeBytes : 0;
+    const sizeMb = Math.round(sizeBytes / (1024 * 1024));
+    const estimatedRamMb = Math.max(512, Math.round(sizeMb * 1.25));
+    const cleanName = res.name || res.filename.replace(/\.gguf$/i, '');
+    return {
+      id:
+        res.id ||
+        `local-${cleanName.toLowerCase().replace(/[^a-z0-9._-]+/g, '-')}`,
+      name: cleanName,
+      filename: res.filename,
+      sizeBytes,
+      estimatedRamMb,
+      source: 'native',
+      verifiedGguf: true,
+      addedAt: Date.now(),
+    };
+  }
+
   if (!file || file.size < 64) {
     throw new Error('Selected file is too small to be a valid GGUF model.');
   }
