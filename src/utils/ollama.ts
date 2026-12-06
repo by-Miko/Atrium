@@ -7,8 +7,8 @@ import {
 
 export const DEFAULT_OLLAMA_URL = 'http://localhost:11434';
 export const DEFAULT_OPENAI_URL = 'http://localhost:1234/v1';
-export const DEFAULT_NUM_PREDICT = 300;
-export const DEFAULT_NUM_CTX = 4096;
+export const DEFAULT_NUM_PREDICT = 800;
+export const DEFAULT_NUM_CTX = 8192;
 
 export type OpenAICompatPresetId =
   | 'lmstudio'
@@ -571,6 +571,7 @@ export async function streamOllamaChat({
         model,
         messages,
         stream: true,
+          think: false,
         options: {
           temperature,
           num_predict: numPredict,

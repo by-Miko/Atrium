@@ -219,6 +219,9 @@ export function SettingsModal({
   const [numPredict, setNumPredict] = useState(
     settings.numPredict ?? DEFAULT_NUM_PREDICT
   );
+  const [numCtx, setNumCtx] = useState(
+    settings.numCtx ?? DEFAULT_NUM_CTX
+  );
   const [storyMemoryEnabled, setStoryMemoryEnabled] = useState(
     settings.storyMemoryEnabled !== false
   );
@@ -428,6 +431,7 @@ export function SettingsModal({
     setAvailableModels(settings.availableModels);
     setTemperature(settings.temperature);
     setNumPredict(settings.numPredict ?? DEFAULT_NUM_PREDICT);
+    setNumCtx(settings.numCtx ?? DEFAULT_NUM_CTX);
     setStoryMemoryEnabled(settings.storyMemoryEnabled !== false);
     setPersonaName(userPersona.name);
     setPersonaAppearance(userPersona.appearance);
@@ -678,7 +682,7 @@ export function SettingsModal({
         availableModels,
         temperature,
         numPredict,
-        numCtx: settings.numCtx ?? DEFAULT_NUM_CTX,
+        numCtx,
         storyMemoryEnabled,
       },
       {
@@ -1305,19 +1309,45 @@ export function SettingsModal({
                       id="ollama-num-predict-range"
                       type="range"
                       min={150}
-                      max={500}
-                      step={10}
+                      max={4096}
+                      step={50}
                       value={numPredict}
                       onChange={(e) =>
                         setNumPredict(parseInt(e.target.value, 10))
                       }
                       className="h-2 w-full cursor-pointer accent-[var(--theme-accent)]"
                     />
-                    <div className="mt-1 flex justify-between text-[11px] text-[var(--theme-muted)]">
+                                        <div className="mt-1 flex justify-between text-[11px] text-[var(--theme-muted)]">
                       <span>{t.responseLengthConcise}</span>
                       <span>{t.responseLengthBalanced}</span>
                       <span>{t.responseLengthDetailed}</span>
                     </div>
+                  </div>
+
+                  {/* Context Window (num_ctx) */}
+                  <div className="pt-2 border-t border-white/10">
+                    <div className="mb-1.5 flex items-center justify-between text-xs">
+                      <label
+                        htmlFor="ollama-num-ctx-select"
+                        className="font-medium text-white/85"
+                      >
+                        {language === 'es' ? 'Ventana de Contexto (num_ctx)' : 'Context Window (num_ctx)'}
+                      </label>
+                      <span className="font-mono tabular-nums text-[var(--theme-accent)]">
+                        {numCtx} tokens
+                      </span>
+                    </div>
+                    <select
+                      id="ollama-num-ctx-select"
+                      value={numCtx}
+                      onChange={(e) => setNumCtx(parseInt(e.target.value, 10))}
+                      className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-1.5 text-xs text-white focus:border-[var(--theme-accent)] focus:outline-none"
+                    >
+                      <option value={4096}>4,096 tokens (4 GB - 8 GB RAM)</option>
+                      <option value={8192}>8,192 tokens (16 GB RAM)</option>
+                      <option value={16384}>16,384 tokens (24 GB - 32 GB RAM)</option>
+                      <option value={32768}>32,768 tokens (32 GB+ RAM)</option>
+                    </select>
                   </div>
                 </div>
 
